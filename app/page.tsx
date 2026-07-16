@@ -180,13 +180,13 @@ export default function Home() {
       return;
     }
 
-    // 1. Copy the active review text to the clipboard
+    // 1. Copy the selected review text to the clipboard
     await navigator.clipboard.writeText(review);
     setShowMessage(true);
 
-    // 2. Force Google to load the exact star rating selected in your UI
-    // By adding ,${rating} or &rating=${rating}, we override Google's server drafts
-    const cleanReviewURL = `https://search.google.com/local/writereview?placeid=${business.placeId},${rating}`;
+    // 2. Use Google's standard parameters to pass the rating safely
+    // This pre-selects the stars without causing a 404 error
+    const cleanReviewURL = `https://search.google.com/local/writereview?placeid=${business.placeId}&rating=${rating}`;
 
     setTimeout(() => {
       window.open(cleanReviewURL, "_blank");
