@@ -69,29 +69,77 @@ export default function Home() {
     setShowMessage(false);
   }, [rating]);
 
-  // Fetch from our local secure API route (100% Safe & Hidden Key)
+  // Fetch from Google Gemini API (Optimized for maximum perceived speed)
   async function fetchAISuggestions(selectedRating: number) {
     setLoading(true);
     
-    // Instantly show local fallbacks for high perceived speed
+    // STEP 1: Instantly load fallback suggestions so the user gets immediate content
     const offlineFallbacks = fallbackSuggestions[selectedRating];
     setSuggestions(offlineFallbacks); 
+    
+    const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY;
+
+    if (!apiKey) {
+      console.warn("Gemini API key missing. Staying on fallback reviews.");
+      setLoading(false);
+      return;
+    }
 
     try {
-      // Calling our own server instead of the raw Google API
-      const response = await fetch("/api/reviews", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          selectedRating,
-          businessName: business.name
-        })
-      });
+      // STEP 2: Make the API call in the background
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  {
+                    // Stripped down prompt with zero extra fluff to minimize processing lag
+                    text: `For a business named "${business.name}" with a rating of ${selectedRating}/5 stars, generate exactly 5 distinct, natural client reviews. 
+                    Keep each review between 20 to 30 words. Each must be fully unique.`
+                  }
+                ]
+              }
+            ],
+            generationConfig: {
+              responseMimeType: "application/json",
+              temperature: 1.0, 
+              // Stripped description fields to make parsing lightning fast
+              responseSchema: {
+                type: "OBJECT",
+                properties: {
+                  r1: { type: "STRING" },
+                  r2: { type: "STRING" },
+                  r3: { type: "STRING" },
+                  r4: { type: "STRING" },
+                  r5: { type: "STRING" }
+                },
+                required: ["r1", "r2", "r3", "r4", "r5"]
+              }
+            }
+          })
+        }
+      );
 
-      if (!response.ok) throw new Error("Server route failed");
+      if (!response.ok) {
+        throw new Error(`Gemini API failed with status ${response.status}`);
+      }
 
-      const parsedData = await response.json();
+      const data = await response.json();
+      let contentText = data.candidates[0].content.parts[0].text.trim();
 
+      if (contentText.startsWith("```")) {
+        contentText = contentText.replace(/^```json\s*/i, "").replace(/```$/, "").trim();
+      }
+
+      const parsedData = JSON.parse(contentText);
+
+      // STEP 3: Smoothly transition and overwrite the local offline fallbacks with fresh AI-generated reviews
       if (parsedData && parsedData.r1) {
         const freshReviewsArray = [
           parsedData.r1,
@@ -103,7 +151,7 @@ export default function Home() {
         setSuggestions(freshReviewsArray);
       }
     } catch (error) {
-      console.warn("Error fetching secure reviews, keeping fallbacks:", error);
+      console.warn("Gemini Error, kept local pre-written reviews:", error);
     } finally {
       setLoading(false);
     }
@@ -126,20 +174,22 @@ export default function Home() {
     setSelectedCardIndex(index);
   };
 
-  async function continueToGoogle() {
+ async function continueToGoogle() {
     if (!review) {
       alert("Please choose a review suggestion first.");
       return;
     }
 
+    // 1. Copy the active review text to the clipboard
     await navigator.clipboard.writeText(review);
     setShowMessage(true);
 
+    // 2. Force Google to load the exact star rating selected in your UI
+    // By adding ,${rating} or &rating=${rating}, we override Google's server drafts
+    const cleanReviewURL = `https://search.google.com/local/writereview?placeid=${business.placeId},${rating}`;
+
     setTimeout(() => {
-      window.open(
-        `https://search.google.com/local/writereview?placeid=${business.placeId}`,
-        "_blank"
-      );
+      window.open(cleanReviewURL, "_blank");
     }, 1500);
   }
 
